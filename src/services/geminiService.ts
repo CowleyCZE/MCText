@@ -1,5 +1,6 @@
 // src/services/geminiService.ts
-import { GoogleGenerativeAI, GenerateContentResult } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
+import type { GenerateContentConfig, GenerateContentResponse } from "@google/genai";
 import type { GroundingAttribution, ArtistStyleAnalysis, WeakSpot } from '../types';
 import { Buffer } from 'buffer';
 import { COMPACT_PERSONA, ANALYSIS_PERSONA, IMPROVEMENT_PERSONA, SUNO_PERSONA } from '../persona';
@@ -41,8 +42,8 @@ class OptimizedCache {
 const cache = new OptimizedCache();
 
 // Helper to parse grounding attributions from the new response structure
-const parseGroundingAttributionsFromResult = (result: GenerateContentResult): GroundingAttribution[] => {
-  const chunks = result.response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+const parseGroundingAttributionsFromResult = (result: GenerateContentResponse): GroundingAttribution[] => {
+  const chunks = result.candidates?.[0]?.groundingMetadata?.groundingChunks;
   if (!chunks) return [];
   return (chunks as any[]).map((attr: any) => ({
     web: attr.web ? { uri: attr.web.uri || '', title: attr.web.title || '' } : undefined,
@@ -89,8 +90,12 @@ function parseJsonSafely<T>(jsonString: string, fallback: T, context?: string): 
 
 export const GEMINI_MODEL = "gemini-1.5-flash-latest";
 
+// Jednotné volání přes @google/genai (dřívější @google/generative-ai bylo odstraněno).
+const generateContent = (ai: GoogleGenAI, prompt: string, config?: GenerateContentConfig): Promise<GenerateContentResponse> =>
+  ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config });
+
 // Optimalizovaná verze - kombinuje více analýz do jednoho volání
-export const getComprehensiveAnalysis = async (ai: GoogleGenerativeAI, lyrics: string): Promise<{
+export const getComprehensiveAnalysis = async (ai: GoogleGenAI, lyrics: string): Promise<{
   genre: string;
   weakSpots: WeakSpot[];
   topArtists: { artists: string[], attributions?: GroundingAttribution[] };
@@ -111,14 +116,11 @@ export const getComprehensiveAnalysis = async (ai: GoogleGenerativeAI, lyrics: s
 Text písně:
 ${lyrics}`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: `${ANALYSIS_PERSONA}\n\nVrať POUZE platný JSON objekt bez dalšího textu. Indexy (startIndex, endIndex) musí přesně odpovídat pozici 'text' v původním textu písně.`,
     tools: [{googleSearchRetrieval: {}}]
   });
-
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
+  const responseText = (result.text ?? '');
 
   const parsedResult = parseJsonSafely(responseText, {
     genre: "Neznámý žánr",
@@ -141,26 +143,21 @@ ${lyrics}`;
 };
 
 // Nová funkce pro návrhy na vylepšení konkrétní části
-export const getImprovementSuggestions = async (ai: GoogleGenerativeAI, lyrics: string, weakSpot: WeakSpot): Promise<string[]> => {
+export const getImprovementSuggestions = async (ai: GoogleGenAI, lyrics: string, weakSpot: WeakSpot): Promise<string[]> => {
   const prompt = `Navrhni 3-5 alternativních verzí pro následující problematickou část textu. Soustřeď se na odstranění popsaného problému.\n\nPůvodní text:\n---\n${lyrics}\n---\n\nProblematická část: "${weakSpot.text}"\nProblém: ${weakSpot.description}\n\nVrať odpověď POUZE jako JSON pole stringů: ["návrh 1", "návrh 2", "návrh 3"]`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: IMPROVEMENT_PERSONA,
-    generationConfig: {
-      responseMimeType: "application/json",
-    }
+    responseMimeType: "application/json"
   });
-
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
+  const responseText = (result.text ?? '');
 
   return parseJsonSafely<string[]>(responseText, [], "getImprovementSuggestions");
 };
 
 
 // Optimalizovaná verze analýzy interpretů - paralelní zpracování
-export const getArtistAnalyses = async (ai: GoogleGenerativeAI, artistNames: string[], genre: string): Promise<Array<{ analysis: string, attributions?: GroundingAttribution[] }>> => {
+export const getArtistAnalyses = async (ai: GoogleGenAI, artistNames: string[], genre: string): Promise<Array<{ analysis: string, attributions?: GroundingAttribution[] }>> => {
   const promises = artistNames.map(async (artistName) => {
     const cacheKey = `artist-analysis-${artistName.toLowerCase().trim()}-${genre.toLowerCase()}`;
     const cached = cache.get(cacheKey);
@@ -168,16 +165,13 @@ export const getArtistAnalyses = async (ai: GoogleGenerativeAI, artistNames: str
 
     const prompt = `Stručně analyzuj styl psaní textů interpreta "${artistName}" v žánru "${genre}". Max 3 věty. Zaměř se na klíčové charakteristiky jeho textů.`;
     
-    const model = ai.getGenerativeModel({
-        model: GEMINI_MODEL,
-        systemInstruction: COMPACT_PERSONA,
+    const result = await generateContent(ai, prompt, {
+    systemInstruction: COMPACT_PERSONA,
         tools: [{googleSearchRetrieval: {}}]
     });
 
-  const result = await model.generateContent(prompt);
-    
     const finalResult = {
-      analysis: result.response.text(),
+      analysis: (result.text ?? ''),
       attributions: parseGroundingAttributionsFromResult(result)
     };
 
@@ -189,7 +183,7 @@ export const getArtistAnalyses = async (ai: GoogleGenerativeAI, artistNames: str
 };
 
 // Optimalizovaná verze vylepšení textů - kratší prompt
-export const getImprovedLyrics = async (ai: GoogleGenerativeAI, originalLyrics: string, weakSpots: WeakSpot[], genre: string, artistAnalyses: string[]): Promise<string> => {
+export const getImprovedLyrics = async (ai: GoogleGenAI, originalLyrics: string, weakSpots: WeakSpot[], genre: string, artistAnalyses: string[]): Promise<string> => {
   const weakSpotDescriptions = weakSpots.map(ws => ws.description).join(', ');
   const prompt = `Vylepši tento text pro žánr ${genre}:
 
@@ -201,14 +195,13 @@ STYL: Inspiruj se styly: ${artistAnalyses.slice(0, 3).join('; ')}
 
 Vrať POUZE vylepšený text bez komentářů.`
 
-  const model = ai.getGenerativeModel({ model: GEMINI_MODEL, systemInstruction: IMPROVEMENT_PERSONA });
-  const result = await model.generateContent(prompt);
+  const result = await generateContent(ai, prompt, { systemInstruction: IMPROVEMENT_PERSONA });
   
-  return result.response.text();
+  return (result.text ?? '');
 };
 
 // Optimalizovaná verze Suno formátování - kratší prompt s příklady
-export const getSunoFormattedLyrics = async (ai: GoogleGenerativeAI, improvedLyrics: string, genre: string): Promise<string> => {
+export const getSunoFormattedLyrics = async (ai: GoogleGenAI, improvedLyrics: string, genre: string): Promise<string> => {
   const prompt = `Naformátuj pro Suno.ai (žánr: ${genre}). Max 3000 znaků.
 
 VZOR:
@@ -224,10 +217,9 @@ ${improvedLyrics}
 
 Vrať POUZE naformátovaný text s metatagy.`
 
-  const model = ai.getGenerativeModel({ model: GEMINI_MODEL, systemInstruction: SUNO_PERSONA });
-  const result = await model.generateContent(prompt);
+  const result = await generateContent(ai, prompt, { systemInstruction: SUNO_PERSONA });
   
-  let formatted = result.response.text();
+  let formatted = (result.text ?? '');
   if (formatted.length > 3000) {
     formatted = formatted.substring(0, 2990) + "\n[ZKRÁCENO]"; 
   }
@@ -235,17 +227,16 @@ Vrať POUZE naformátovaný text s metatagy.`
 };
 
 // Optimalizovaná verze Style of Music - velmi kratký prompt
-export const getStyleOfMusic = async (ai: GoogleGenerativeAI, genre: string): Promise<string> => {
+export const getStyleOfMusic = async (ai: GoogleGenAI, genre: string): Promise<string> => {
   const prompt = `"Style of Music" pro Suno.ai (max 200 znaků, anglicky):
 Žánr: ${genre}
 Příklad: "Upbeat pop rock with energetic drums"
 
 Vrať POUZE popis stylu:`
 
-  const model = ai.getGenerativeModel({ model: GEMINI_MODEL, systemInstruction: COMPACT_PERSONA });
-  const result = await model.generateContent(prompt);
+  const result = await generateContent(ai, prompt, { systemInstruction: COMPACT_PERSONA });
   
-  let style = result.response.text();
+  let style = (result.text ?? '');
   if (style.length > 200) {
     style = style.substring(0, 197) + "...";
   }
@@ -254,7 +245,7 @@ Vrať POUZE popis stylu:`
 
 // Nová služba: vytvoří metatagy a Style of Music s volitelným vlastním popisem
 export const generateMetaTagsWithOptionalDescription = async (
-  ai: GoogleGenerativeAI,
+  ai: GoogleGenAI,
   lyrics: string,
   customDescription?: string
 ): Promise<{ styleOfMusic: string; sunoFormattedLyrics: string }> => {
@@ -286,16 +277,11 @@ ${instruction}
 TEXT PÍSNĚ:
 ${lyrics}`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: SUNO_PERSONA,
-    generationConfig: {
-      responseMimeType: "application/json"
-    }
+    responseMimeType: "application/json"
   });
-
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
+  const responseText = (result.text ?? '');
   const parsed = parseJsonSafely<{ styleOfMusic: string; sunoFormattedLyrics: string }>(
     responseText,
     { styleOfMusic: '', sunoFormattedLyrics: '' },
@@ -313,29 +299,25 @@ ${lyrics}`;
   return finalResult;
 };
 
-export const getSimilarArtistsForGenre = async (ai: GoogleGenerativeAI, lyrics: string, genre: string): Promise<string[]> => {
+export const getSimilarArtistsForGenre = async (ai: GoogleGenAI, lyrics: string, genre: string): Promise<string[]> => {
   const cacheKey = `similar-artists-${genre.toLowerCase()}-${Buffer.from(lyrics).toString('base64').slice(0, 30)}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
   const prompt = `5 interpretů podobných stylu tohoto textu v žánru '${genre}'. JSON pole: ["Artist1", "Artist2", ...]\n\nText: ${lyrics.substring(0, 500)}...`;
   
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: COMPACT_PERSONA,
-    generationConfig: {
-        responseMimeType: "application/json" 
-    }
+    responseMimeType: "application/json"
   });
-  const result = await model.generateContent(prompt);
   
-  const parsedResult = parseJsonSafely<string[]>(result.response.text(), [], "getSimilarArtistsForGenre");
+  const parsedResult = parseJsonSafely<string[]>((result.text ?? ''), [], "getSimilarArtistsForGenre");
   cache.set(cacheKey, parsedResult);
   return parsedResult;
 };
 
 export const adjustLyricsToGenreAndArtist = async (
-  ai: GoogleGenerativeAI,
+  ai: GoogleGenAI,
   originalLyrics: string,
   targetGenre: string,
   artistName?: string | null,
@@ -353,37 +335,28 @@ export const adjustLyricsToGenreAndArtist = async (
 
   const prompt = `Přepiš text pro žánr '${targetGenre}'. ${artistPrompt}\n\nPŮVODNÍ:\n${originalLyrics}\n\nVrať POUZE přepsaný text:`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: IMPROVEMENT_PERSONA,
-    generationConfig: {
-        temperature: 0.7
-    }
+    temperature: 0.7
   });
-  const result = await model.generateContent(prompt);
   
-  const adjustedText = result.response.text();
+  const adjustedText = (result.text ?? '');
   cache.set(cacheKey, adjustedText);
   return adjustedText;
 };
 
-export const analyzeArtistForStyleTransfer = async (ai: GoogleGenerativeAI, artistName: string): Promise<ArtistStyleAnalysis> => {
+export const analyzeArtistForStyleTransfer = async (ai: GoogleGenAI, artistName: string): Promise<ArtistStyleAnalysis> => {
   const cacheKey = `artist-style-${artistName.toLowerCase().trim()}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
   const prompt = `Proveď analýzu stylu psaní textů pro interpreta "${artistName}". Vrať odpověď POUZE jako JSON objekt s klíči "genre" a "analysis".`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: ANALYSIS_PERSONA,
-    generationConfig: { 
-      responseMimeType: "application/json",
-    }
+    responseMimeType: "application/json"
   });
-
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
+  const responseText = (result.text ?? '');
 
   const analysisData = parseJsonSafely<{ genre: string; analysis: string; }>(responseText, 
     { genre: 'Neznámý', analysis: 'Analýza se nezdařila.' }, 
@@ -404,7 +377,7 @@ export const clearCache = () => {
 
 
 // --- Nová funkce pro vylepšení ---
-export const getAdvancedSuggestions = async (ai: GoogleGenerativeAI, text: string): Promise<{
+export const getAdvancedSuggestions = async (ai: GoogleGenAI, text: string): Promise<{
   rhymeSuggestions: { [word: string]: string[] };
   synonymSuggestions: { [word: string]: string[] };
   clicheWarnings: string[];
@@ -424,16 +397,11 @@ Vrať odpověď POUZE jako JSON objekt ve formátu:
 Text:
 ${text}`;
 
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
+  const result = await generateContent(ai, prompt, {
     systemInstruction: "Jsi asistent pro psaní písňových textů. Tvým úkolem je poskytovat konkrétní, kreativní a kontextuálně vhodné návrhy na vylepšení textu. Soustřeď se na sémantickou a fonetickou kvalitu.",
-    generationConfig: {
-      responseMimeType: "application/json",
-    }
+    responseMimeType: "application/json"
   });
-
-  const result = await model.generateContent(prompt);
-  const responseText = result.response.text();
+  const responseText = (result.text ?? '');
 
   return parseJsonSafely(responseText, {
     rhymeSuggestions: {},

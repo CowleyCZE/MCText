@@ -3,7 +3,7 @@
 HLAVIČKA
 - MCText (copy-of-suno-2) – webová aplikace pro analýzu a vylepšování textů písní s optimalizací pro Suno.ai (analýza žánru, slabých míst, interpretů; formátování s metatagy; export JSON/TXT/Markdown), AI přes Google Gemini.
 - Repo: https://github.com/CowleyCZE/MCText.git | hlavní větev: main.
-- Stack: React 18, Vite 7, TypeScript 5.3, Tailwind CSS 3, @google/genai + @google/generative-ai, Jest + ts-jest (jsdom), Jest 29.
+- Stack: React 18, Vite 7, TypeScript 5.3, Tailwind CSS 3, @google/genai, Jest + ts-jest (jsdom), Jest 29.
 - Prostředí: žádné CI, žádný linter. Gemini klíč přes `VITE_GEMINI_API_KEY`. Komunikace, komentáře i dokumentace česky. Nikdy necommituj tokeny, hesla ani .env.
 
 ==================================================
