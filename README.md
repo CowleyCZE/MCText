@@ -1,3 +1,8 @@
+> **Stav: pozastavený prototyp** (označeno 26. 12. 2026 podle auditu
+> repozitářů). Aktivní vývoj neprobíhá; novější editor textů je
+> v repozitáři `producer-ai`. Pravidla pro vývoj a práci s klíči:
+> [AGENTS.md](AGENTS.md).
+
 # Lyric Analyzer & Suno.ai Helper - Optimalizovaná verze 2.0
 
 🎵 **Pokročilá aplikace pro analýzu a vylepšování textů písní s optimalizací pro Suno.ai** 🎵
