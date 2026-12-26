@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { Buffer } from 'buffer';
 import { LyricInput } from './components/LyricInput';
 import InteractiveAnalysisDisplay from './components/InteractiveAnalysisDisplay';
@@ -60,14 +60,14 @@ const App: React.FC = () => {
   const [metaResult, setMetaResult] = useState<{ styleOfMusic: string; sunoFormattedLyrics: string } | null>(null);
 
   const [analysisProgress, setAnalysisProgress] = useState<string>('');
-  const [aiInstance, setAiInstance] = useState<GoogleGenerativeAI | null>(null);
+  const [aiInstance, setAiInstance] = useState<GoogleGenAI | null>(null);
   const [isAppReady, setIsAppReady] = useState<boolean>(false);
 
   useEffect(() => {
     try {
       const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
       if (apiKey) {
-        const ai = new GoogleGenerativeAI(apiKey);
+        const ai = new GoogleGenAI({ apiKey });
         setAiInstance(ai);
         setIsAppReady(true);
       } else {

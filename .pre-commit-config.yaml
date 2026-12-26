@@ -1,0 +1,9 @@
+# Kontrola tajemství před commitem (https://pre-commit.com).
+# Instalace: pip install pre-commit && pre-commit install
+# CI workflow (.github/workflows/gitleaks.yml) je potřeba přidat ručně –
+# GitHub App použitá pro tento audit nemá oprávnění zapisovat workflow soubory.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.3
+    hooks:
+      - id: gitleaks

@@ -7,11 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-  "test": "jest --passWithNoTests"
+    "test": "jest --passWithNoTests"
   },
   "dependencies": {
     "@google/genai": "^1.11.0",
-    "@google/generative-ai": "^0.24.1",
     "buffer": "^6.0.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"

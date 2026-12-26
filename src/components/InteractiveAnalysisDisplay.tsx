@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import type { WeakSpot } from '../types';
 import { getImprovementSuggestions } from '../services/geminiService';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import type { GoogleGenAI } from '@google/genai';
 
 interface InteractiveAnalysisDisplayProps {
   lyrics: string;
   weakSpots: WeakSpot[];
   onLyricsChange: (newLyrics: string) => void;
-  ai: GoogleGenerativeAI | null;
+  ai: GoogleGenAI | null;
 }
 
 const InteractiveAnalysisDisplay: React.FC<InteractiveAnalysisDisplayProps> = ({ lyrics, weakSpots, onLyricsChange, ai }) => {
